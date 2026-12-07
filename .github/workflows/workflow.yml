@@ -1,18 +1,32 @@
-name: GitHub Actions Demo
-run-name: ${{ github.actor }} is testing out GitHub Actions 🚀
-on: [push]
+name: Lab 8 - Workflow Basics
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
 jobs:
-  Explore-GitHub-Actions:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "🎉 The job was automatically triggered by a ${{ github.event_name }} event."
-      - run: echo "🐧 This job is now running on a ${{ runner.os }} server hosted by GitHub!"
-      - run: echo "🔎 The name of your branch is ${{ github.ref }} and your repository is ${{ github.repository }}."
-      - name: Check out repository code
-        uses: actions/checkout@v5
-      - run: echo "💡 The ${{ github.repository }} repository has been cloned to the runner."
-      - run: echo "🖥️ The workflow is now ready to test your code on the runner."
-      - name: List files in the repository
-        run: |
-          ls ${{ github.workspace }}
-      - run: echo "🍏 This job's status is ${{ job.status }}."
+    inspect-project:
+        name: Inspect the project
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v5
+
+            - name: Inspect files and check project folders
+              run: |
+                echo "Repository: $GITHUB_REPOSITORY"
+                echo "Branch: $GITHUB_REF_NAME"
+                pwd
+                ls
+                test -d backend/src
+                test -d frontend/src
+                test -d end2end-tests/src
+
+            - name: Write a readable summary
+              run: |
+                echo "## First workflow completed" >> "$GITHUB_STEP_SUMMARY"
+                echo "All three project source folders were found." >> "$GITHUB_STEP_SUMMARY"
