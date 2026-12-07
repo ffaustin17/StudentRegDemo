@@ -1,0 +1,16 @@
+# installed dependencies
+/node_modules/
+
+# Locally bundled Node runtime
+/node/
+
+# Production build output
+/dist/
+
+# test and coverage output
+/coverage/
+/test-results/
+
+# tool-caches
+/.vite/
+*.tsbuildinfo

@@ -1,0 +1,21 @@
+# IntelliJ project settings
+.idea/
+*.iml
+
+# VSCode project settings
+.vscode/
+
+
+# Local environment files
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Logs
+*.log
+
+# OS system files
+.DS_Store
+Thumbs.db
+Desktop.ini
