@@ -1,4 +1,4 @@
-# StudentRegDemo — automated testing lab
+# StudentRegDemo Automated Testing Lab
 
 [![Testing pipeline](https://github.com/ffaustin17/StudentRegDemo/actions/workflows/workflow.yml/badge.svg?branch=master)](https://github.com/ffaustin17/StudentRegDemo/actions/workflows/workflow.yml)
 
@@ -6,19 +6,21 @@ Final lab for UCA CSCI 4325 Software Testing. This project demonstrates an autom
 
 ## What the pipeline checks
 
-| Lab requirement | Implementation | Failure behavior |
+| Lab checks | Implemented with | Failure behavior |
 |---|---|---|
 | Backend unit tests | JUnit/Mockito, `backend/pom.xml` | Maven fails if any test fails |
 | Frontend unit tests | Vitest + React Testing Library | Vitest fails on assertion or setup errors |
-| Coverage and threshold | JaCoCo, **80% backend branch coverage** | `mvn verify` fails below 80%; threshold is not bypassed |
+| Coverage and threshold | JaCoCo, **80% backend branch coverage** | `mvn verify` fails below 80% |
 | API tests | RestAssured, separate `api-tests/` Maven module | Real HTTP CRUD, validation, enrollment, capacity, and missing-resource checks fail on unexpected responses |
 | UI/end-to-end tests | Selenium + headless Chrome, `end2end-tests/` | Browser journeys check persistence after refresh and fail on errors/timeouts |
-| Results beyond CLI logs | GitHub job summaries, named failures, coverage tables, downloadable linked HTML dashboard | Missing, malformed, or all-skipped results cannot be reported as passing |
-| Reproducible build | Frontend TypeScript/Vite production build and backend JAR packaging | Build errors fail their jobs even when available tests passed |
+| Test result display | GitHub job summaries, named failures, coverage tables, downloadable linked HTML dashboard | Missing, malformed, or all-skipped results fail the reporting check |
+| Reproducible build | Frontend TypeScript/Vite production build and backend JAR packaging | TypeScript or packaging errors fail their jobs |
 
 ## Pipeline and cadence
 
-The configuration is `.github/workflows/workflow.yml`. Standard Ubuntu 24.04 GitHub-hosted runners execute it; no paid reporting service, cloud deployment, API key, or self-hosted runner is needed.
+The workflow is configured in `.github/workflows/workflow.yml` and runs on Ubuntu 24.04 GitHub-hosted runners.
+
+On pull requests, Selenium runs a smoke test, which covers the essential navigation and student CRUD paths so common browser failures are caught quickly. The full suite also checks course enrollment, removal, updates, and deletion.
 
 ```mermaid
 flowchart LR
@@ -34,26 +36,26 @@ flowchart LR
 
 | Trigger | Backend + coverage | Frontend + build | Live API | Selenium |
 |---|---|---|---|---|
-| Pull request targeting `master` | Full | Full | Full | Smoke: navigation and student CRUD |
+| Pull request targeting `master` | Full | Full | Full | Smoke tests: navigation and student CRUD |
 | Push to `master`, including merges/direct pushes | Full | Full | Full | Full suite, including course enrollment/removal/update/deletion |
 | Nightly, `23 8 * * *` | Full | Full | Full | Full |
 | Manual, `full_suite=true` (default) | Full | Full | Full | Full |
-| Manual, `full_suite=false` | Full | Full | Full | Smoke |
+| Manual, `full_suite=false` | Full | Full | Full | Smoke tests |
 
-The nightly time is **08:23 UTC** (02:23 Central Standard Time or 03:23 Central Daylight Time). GitHub schedules can be delayed; this is not an exact-time service.
+Nightly runs start automatically once each night at **08:23 UTC** (02:23 Central Standard Time or 03:23 Central Daylight Time), giving the full suite another pass even when no new commits have been pushed. GitHub may delay scheduled runs during busy periods.
 
-**Why these cadences:** unit tests and coverage provide fast feedback on every proposed change. The small API suite exercises the real server and database on every PR, catching wiring and HTTP-contract failures that mocks miss. PR smoke tests cover the most common browser path while keeping iteration time down. The longer course/enrollment journey runs after merges, nightly, and on demand. Nightly runs exercise browser/image/dependency integration even without a new commit. PR and `master` runs are intentionally separate: PRs validate proposed integration; post-merge runs validate the actual branch state with the full browser suite.
+**Why these cadences:** unit tests and coverage provide fast feedback on every proposed change. The API suite checks HTTP responses, server configuration, and database behavior on every PR. The shorter browser suite keeps PR feedback quick; the longer course and enrollment journey runs after merges, nightly, and on demand. PR runs check proposed changes, while post-merge runs check the merged branch using the full browser suite.
 
-Backend/frontend jobs start independently. API tests wait for the backend gate, and browser tests wait for both unit jobs and the API job. Failed prerequisites skip expensive downstream tests. The final `Pipeline result` job runs even after failures, reports skipped jobs explicitly, and fails unless every required job succeeded and produced passing results.
+The backend and frontend jobs start independently. The API job waits for the backend job to complete successfully, and the Selenium job waits for the backend, frontend, and API jobs to complete successfully. If a job fails, GitHub skips the jobs that depend on it. The final `Pipeline result` job runs after the other jobs finish, including when tests fail; it combines their results and passes when every required job has completed successfully and produced passing test results.
 
-New commits cancel an older run for the same PR/ref. Jobs have bounded timeouts. Reports are retained for seven days to limit storage. Public repositories using standard GitHub-hosted runners have free Actions compute; artifact/cache storage still has plan limits. This setup uses small reports, no larger runners, and no external paid services. See [GitHub billing](https://docs.github.com/en/actions/concepts/billing-and-usage).
+New commits cancel older runs for the same pull request or branch. Jobs have timeouts; test reports are retained for seven days, and the shared application JAR is retained for one day. These choices reduce redundant work and storage use in order to stay within GitHub Actions free tier allowances.
 
-**Schedule activation:** scheduled workflows run from the default branch. After merging, check the Actions tab and enable workflows if GitHub disabled them in the fork. GitHub can disable schedules on public repositories after 60 days without repository activity.
+Scheduled runs use the workflow on the default branch, `master`.
 
 ## Reading the results
 
 1. Open **Actions → StudentRegDemo Testing Pipeline → a run**.
-2. The job graph identifies the failing level. A skipped job means an earlier dependency failed; it does not mean its tests passed.
+2. The job graph shows which testing levels passed, failed, or were skipped. Open a job to inspect its steps and any failed prerequisite jobs.
 3. Each job's summary contains test totals, passed/failed/error/skipped counts, named failing tests and messages, and coverage where applicable.
 4. The final **Pipeline result** summary combines job status and test counts.
 5. Download **pipeline-dashboard**, **extract the entire ZIP**, and open `index.html`. Links open individual HTML reports and backend JaCoCo pages. Keep the directory structure intact so links work.
@@ -65,15 +67,15 @@ New commits cancel an older run for the same PR/ref. Jobs have bounded timeouts.
 | `api-test-reports` | RestAssured/JUnit results, summary, backend container logs |
 | `e2e-test-reports` | Selenium/JUnit results, per-test PNG screenshots, page HTML and browser logs, summary, application container logs |
 | `pipeline-dashboard` | All available job artifacts with one linked `index.html` |
-| `backend-application` | Verified executable JAR shared between jobs; retained for only one day |
+| `backend-application` | Verified executable JAR shared between jobs; retained for one day |
 
-CI builds the backend once in the unit/coverage job. API and Selenium jobs download that exact JAR and use `docker-compose.ci.yml` with `backend/Dockerfile.runtime`; they do not rebuild it or fetch Maven dependencies inside Docker. This both tests the same binary throughout the pipeline and avoids redundant downloads/rate limits. The ordinary Compose configuration still builds from source for local development. JaCoCo is a build plugin, not an application runtime dependency.
+CI builds the backend once in the unit and coverage job. The API and Selenium jobs download that JAR and use `docker-compose.ci.yml` with `backend/Dockerfile.runtime`, keeping the application binary consistent across testing levels and reducing dependency downloads. The ordinary Compose configuration builds from source for local development.
 
-Reports and diagnostics upload with `if: always()`, so evidence survives test/coverage failures. Screenshots are captured after every browser test, including assertion failures. If Chrome cannot start, no screenshot is possible, but the JUnit setup error remains visible. If compilation/readiness fails before tests execute, the report says no results were produced and the final check stays red.
+Reports and diagnostics upload with `if: always()`, preserving evidence when tests or coverage checks fail. Selenium captures a screenshot after every browser test. When Chrome fails to start, the JUnit report records the setup error; when compilation or application startup fails before tests execute, the summary identifies the missing results and the final check fails.
 
-Frontend coverage is informational. The required quality gate is the backend's existing **80% BRANCH/COVEREDRATIO across the bundle**, configured in `backend/pom.xml`. Line coverage and branch coverage are different metrics. Changing `test` to `verify` activates the JaCoCo gate; a green unit-test count alone does not prove the threshold passed.
+Frontend coverage is informational. The backend requires **80% BRANCH/COVEREDRATIO across the bundle**, configured in `backend/pom.xml`. Maven's `verify` phase runs the backend tests and checks this threshold. JaCoCo lists branch coverage separately from line coverage in its report.
 
-To enforce this in GitHub's merge UI, configure a repository ruleset/branch-protection rule on `master` requiring the **Pipeline result** status check. Workflow checks run automatically, but merge blocking requires that separate repository setting. Allow no bypass if strict enforcement is desired. Repository settings are left to the owner.
+To require a passing pipeline before merging, configure a repository rule on `master` that requires the **Pipeline result** status check.
 
 ## Run the application
 
@@ -117,7 +119,7 @@ Commands below start at the repository root. In Command Prompt, `mvn`/`npm` reso
 mvn --batch-mode --no-transfer-progress -f backend/pom.xml clean verify
 ```
 
-Open `backend/target/site/jacoco/index.html`. The API suite lives in a separate module, so backend coverage measures the unit/controller-slice suite without relying on HTTP tests to clear its threshold.
+Open `backend/target/site/jacoco/index.html`. Backend coverage measures the unit and controller-slice tests; the API suite runs in its own module.
 
 ### Frontend units, coverage, and production build
 
@@ -129,7 +131,7 @@ npm test -- --run --coverage --reporter=default --reporter=junit --outputFile=te
 cd ..
 ```
 
-`npm ci` installs the committed lockfile without updating it. `--run` runs Vitest once. The JUnit reporter creates a machine-readable report; V8 creates coverage pages. TypeScript uses `noEmit` so the build does not scatter generated JavaScript into `src/`.
+`npm ci` installs dependency versions from the committed lockfile. `--run` runs Vitest once. The JUnit reporter creates a machine-readable report, and V8 creates coverage pages. TypeScript uses `noEmit` for type checking; Vite writes production files to `dist/`.
 
 ### RestAssured API suite
 
@@ -140,11 +142,11 @@ python .github/scripts/wait_for_http.py http://localhost:8080/api/students
 mvn --batch-mode --no-transfer-progress -f api-tests/pom.xml clean test
 ```
 
-Override the target with `"-Dapi.baseUrl=http://localhost:18080"` on Maven's command line or set `API_BASE_URL`. Only use a disposable development/test instance. Tests create unique names and clean up their own course/student records; they never reset unrelated data.
+Override the target with `"-Dapi.baseUrl=http://localhost:18080"` on Maven's command line or set `API_BASE_URL`. Run the suite against a development or test instance; it creates uniquely named student and course records and cleans them up after each test.
 
-The suite covers student create/read/update/delete, invalid/missing student fields, invalid course capacities, course update/delete, enrollment counts, full-course rejection, removal, and missing resources. These are real HTTP requests against the running application, not MockMvc requests.
+The suite covers student create/read/update/delete, invalid/missing student fields, invalid course capacities, course update/delete, enrollment counts, full-course rejection, removal, and missing resources. Requests reach the running Spring Boot server and its H2 database.
 
-### Selenium smoke and full suites
+### Selenium smoke tests and full suite
 
 Start backend/frontend and wait for the API, UI, and proxy routes to be ready:
 
@@ -154,7 +156,7 @@ mvn --batch-mode --no-transfer-progress -f end2end-tests/pom.xml clean test -Dgr
 mvn --batch-mode --no-transfer-progress -f end2end-tests/pom.xml clean test
 ```
 
-Override the browser target with `"-Dui.baseUrl=http://localhost:15173"` or `UI_BASE_URL`. `CHROME_BINARY` can select a Chrome executable. Selenium Manager resolves a matching driver. The tests use a fresh headless Chrome session per test and explicit waits for DOM/application state, not fixed sleeps.
+Override the browser target with `"-Dui.baseUrl=http://localhost:15173"` or `UI_BASE_URL`. `CHROME_BINARY` can select a Chrome executable. Selenium Manager resolves a matching driver. Each test opens a fresh headless Chrome session and uses explicit waits for the expected DOM and application state.
 
 Alternatively, run the browser-test module entirely in Compose:
 
@@ -164,7 +166,7 @@ docker compose --profile testing run --build --rm end2end-tests
 
 Start and wait for the application first. The module's `target/` is mounted back to your host, preserving reports and screenshots. CI runs Chrome on the Ubuntu runner while the application runs in Compose.
 
-The full suite has three journeys: screen navigation; student create/edit/refresh/delete; and course creation/enrollment/refresh/removal/edit/delete. The first two carry the JUnit `smoke` tag. UI assertions verify backend persistence after refresh, rather than accepting an optimistic local row removal.
+The full suite has three journeys: screen navigation; student create/edit/refresh/delete; and course creation/enrollment/refresh/removal/edit/delete. The first two carry the JUnit `smoke` tag. Each CRUD journey refreshes the page to check that the backend persisted the changes.
 
 ### Generate the same summaries locally
 
@@ -178,29 +180,27 @@ python .github/scripts/report_tests.py --job e2e-tests --title "Selenium browser
 python -m unittest discover -s .github/scripts -p "test_*.py"
 ```
 
-Open the generated `test-results/<level>/report.html`. The reporting scripts use Python's standard library; no package installation is required. Regression tests cover failed/error/skipped XML, missing and malformed reports, and a failed build with otherwise passing test reports.
+Open the generated `test-results/<level>/report.html`. The reporting scripts use Python's standard library. Regression tests cover failed/error/skipped XML, missing and malformed reports, and a failed build with otherwise passing test reports.
 
-## Implementation notes and study guide
+## Implementation Notes
 
 - `on` controls cadence; jobs execute on separate machines; `needs` defines their order; `if: always()` preserves diagnostics and makes the final aggregation run after failures.
-- `actions/setup-java@v5` / `setup-node@v5` are action versions. `java-version: '25'` / `node-version: '24'` select the installed language runtimes.
-- Maven/npm caches speed dependency retrieval; they do not substitute for running tests. Lockfiles and POMs remain tracked; generated output and dependencies are ignored.
-- Separate API/browser modules keep their runtime dependencies out of the backend and make each testing level independently runnable.
-- The starter request DTOs lacked constraints despite controller `@Valid` annotations. Constraints now reject invalid requests with HTTP 400 before persistence. The course DELETE path variable now explicitly binds `{id}`. Live tests cover these behaviors.
+- The workflow sets Java 25 and Node.js 24 explicitly to keep its runtimes consistent with local development and the Docker images.
+- Maven and npm caches reuse downloaded dependencies to shorten subsequent runs. Lockfiles and POMs remain tracked; generated output and installed dependencies are ignored.
+- Separate Maven modules allow the API and browser suites to run independently.
+- Student and course DTO constraints are applied through `@Valid`; invalid requests return HTTP 400. RestAssured checks these validation responses and the course DELETE route.
 - CORS accepts configured origins as a list, so host and Compose browser access both work. Native development on a nondefault frontend port must supply `app.cors.allowed-origins` accordingly.
-- Tests are samples, not exhaustive proof of correctness. Backend 80% branch coverage remains a minimum; it does not replace API contracts or browser assertions.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| Action version cannot be resolved | Use `setup-java@v5`, not `setup-java@25` |
-| Tests pass but Maven fails | Check the JaCoCo branch threshold and report |
-| A new Java test is absent | Confirm `.java` extension and a class filename ending in `Test` |
-| Browser requests return 403 | Check the configured frontend origin, including its port |
-| Frontend cannot reach backend | Check `VITE_API_TARGET`, Compose logs, and `/api/courses` through Vite |
-| No screenshot | Inspect Chrome startup errors in Surefire reports; setup may have failed before a session existed |
-| No nightly runs | Merge workflow onto `master`, enable Actions in the fork, and check inactivity restrictions |
-| No green final result | Check skipped/failed jobs and missing report diagnostics; do not treat an absent suite as passed |
-
-Reference: [GitHub workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), [Maven lifecycle](https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html), [JaCoCo](https://www.jacoco.org/jacoco/trunk/doc/check-mojo.html), [RestAssured](https://rest-assured.io/docs/getting-started/), [Selenium waits](https://www.selenium.dev/documentation/webdriver/waits/), [Vitest](https://vitest.dev/guide/).
+| Docker cannot connect to its engine | Start Docker Desktop with Linux containers, then check `docker compose version` and `docker info` |
+| A published port is already in use | Stop the service using that port, or set `BACKEND_PORT` and `FRONTEND_PORT`; update API and browser test URLs to match |
+| Application readiness times out | Check `docker compose ps` and `docker compose logs backend frontend` for startup or configuration errors |
+| Browser requests return HTTP 403 | Match the configured CORS origin to the frontend's scheme, hostname, and port |
+| Frontend API requests fail | Check `VITE_API_TARGET`, the backend logs, and the frontend's `/api/courses` route |
+| The coverage check fails | Open `backend/target/site/jacoco/index.html`, inspect uncovered branches, and add tests for the missing decision outcomes |
+| Chrome cannot start a test session | Check the Surefire setup error, confirm Chrome is installed, and set `CHROME_BINARY` if its executable is in a custom location |
+| Dashboard links fail to open | Extract the entire artifact ZIP and preserve its directory structure before opening `index.html` |
+| A nightly run is missing | Check that the workflow is enabled on `master` and compare the schedule in UTC; GitHub may delay runs or disable schedules after 60 days of repository inactivity |
