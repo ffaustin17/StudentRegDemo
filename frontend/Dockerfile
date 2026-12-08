@@ -1,7 +1,7 @@
 # /frontend/Dockerfile
 
 # 1. Use an official Node.js image
-FROM node:25
+FROM node:24
 
 # 2. Set the working directory inside the container
 WORKDIR /app
@@ -10,7 +10,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # 4. Install dependencies
-RUN npm install
+RUN npm ci
 
 # 5. Copy the rest of your React code
 COPY . .

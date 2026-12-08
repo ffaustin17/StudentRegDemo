@@ -14,6 +14,9 @@
 
 # Logs
 *.log
+/test-results/
+/all-reports/
+__pycache__/
 
 # OS system files
 .DS_Store

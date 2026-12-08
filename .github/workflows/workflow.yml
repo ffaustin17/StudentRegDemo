@@ -1,102 +1,218 @@
-name: Lab 8 - Workflow Basics
+name: StudentRegDemo Testing Pipeline
 
 on:
-    workflow_dispatch:
-    pull_request:
-        branches:
-            - master
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+    inputs:
+      full_suite:
+        description: Run the full Selenium suite instead of smoke tests
+        type: boolean
+        default: true
 
 permissions:
-    contents: read
+  contents: read
+
+concurrency:
+  group: testing-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-    inspect-project:
-        name: Inspect the project
-        runs-on: ubuntu-24.04
-        timeout-minutes: 5
+  backend-tests:
+    name: Backend unit tests and 80% coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Check the reporting tool
+        run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Run backend unit tests and enforce coverage
+        run: mvn --batch-mode --no-transfer-progress -f backend/pom.xml clean verify
+      - name: Publish backend results
+        if: always()
+        run: >-
+          python .github/scripts/report_tests.py
+          --job backend-tests --title "Backend unit tests"
+          --junit "backend/target/surefire-reports/TEST-*.xml"
+          --jacoco backend/target/site/jacoco/jacoco.xml --pom backend/pom.xml
+          --out test-results/backend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-reports
+          path: |
+            backend/target/surefire-reports/
+            backend/target/site/jacoco/
+            test-results/backend/
+          retention-days: 7
 
-        steps:
-            - name: Check out repository
-              uses: actions/checkout@v5
+  frontend-tests:
+    name: Frontend unit tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Check TypeScript and production build
+        working-directory: frontend
+        run: npm run build
+      - name: Run frontend tests and coverage
+        working-directory: frontend
+        run: npm test -- --run --coverage --reporter=default --reporter=junit --outputFile=test-results/junit.xml
+      - name: Publish frontend results
+        if: always()
+        run: >-
+          python .github/scripts/report_tests.py
+          --job frontend-tests --title "Frontend unit tests"
+          --junit "frontend/test-results/junit.xml"
+          --frontend-coverage frontend/coverage/coverage-summary.json
+          --out test-results/frontend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-test-reports
+          path: |
+            frontend/test-results/
+            frontend/coverage/
+            test-results/frontend/
+          retention-days: 7
 
-            - name: Inspect files and check project folders
-              run: |
-                echo "Repository: $GITHUB_REPOSITORY"
-                echo "Branch: $GITHUB_REF_NAME"
-                pwd
-                ls
-                test -d backend/src
-                test -d frontend/src
-                test -d end2end-tests/src
+  api-tests:
+    name: Live API tests (RestAssured)
+    needs: backend-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: api-tests/pom.xml
+      - name: Start an isolated backend
+        run: docker compose -p lab-api up -d --build backend
+      - name: Wait for API readiness
+        run: python .github/scripts/wait_for_http.py http://localhost:8080/api/students
+      - name: Test the real HTTP API
+        run: mvn --batch-mode --no-transfer-progress -f api-tests/pom.xml clean test
+      - name: Capture application logs
+        if: always()
+        run: |
+          mkdir -p test-results/api
+          docker compose -p lab-api logs --no-color > test-results/api/containers.log 2>&1
+      - name: Publish API results
+        if: always()
+        run: >-
+          python .github/scripts/report_tests.py
+          --job api-tests --title "Live API tests"
+          --junit "api-tests/target/surefire-reports/TEST-*.xml"
+          --out test-results/api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-test-reports
+          path: |
+            api-tests/target/surefire-reports/
+            test-results/api/
+          retention-days: 7
+      - name: Stop the backend
+        if: always()
+        run: docker compose -p lab-api down --volumes --remove-orphans
 
-            - name: Write a readable summary
-              run: |
-                echo "## First workflow completed" >> "$GITHUB_STEP_SUMMARY"
-                echo "All three project source folders were found." >> "$GITHUB_STEP_SUMMARY"
+  e2e-tests:
+    name: Selenium browser tests
+    needs: [backend-tests, frontend-tests, api-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: end2end-tests/pom.xml
+      - name: Start the application
+        run: docker compose -p lab-ui up -d --build backend frontend
+      - name: Wait for the complete application
+        run: >-
+          python .github/scripts/wait_for_http.py
+          http://localhost:8080/api/students http://localhost:5173/
+          http://localhost:5173/api/courses
+      - name: Run smoke tests on PRs; full suite after merges, nightly, or on demand
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FULL_SUITE: ${{ inputs.full_suite }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FULL_SUITE" != "true" ]; }; then
+            mvn --batch-mode --no-transfer-progress -f end2end-tests/pom.xml clean test -Dgroups=smoke
+          else
+            mvn --batch-mode --no-transfer-progress -f end2end-tests/pom.xml clean test
+          fi
+      - name: Capture application logs
+        if: always()
+        run: |
+          mkdir -p test-results/e2e
+          docker compose -p lab-ui logs --no-color > test-results/e2e/containers.log 2>&1
+      - name: Publish browser results
+        if: always()
+        run: >-
+          python .github/scripts/report_tests.py
+          --job e2e-tests --title "Selenium browser tests"
+          --junit "end2end-tests/target/surefire-reports/TEST-*.xml"
+          --screenshots end2end-tests/target/screenshots
+          --out test-results/e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-test-reports
+          path: |
+            end2end-tests/target/surefire-reports/
+            end2end-tests/target/screenshots/
+            test-results/e2e/
+          retention-days: 7
+      - name: Stop the application
+        if: always()
+        run: docker compose -p lab-ui down --volumes --remove-orphans
 
-    backend-tests:
-        name: Backend unit tests
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-
-        steps:
-            - name: Check out repository
-              uses: actions/checkout@v5
-
-            - name: Set up Java 25
-              uses: actions/setup-java@v5
-              with:
-                  distribution: temurin
-                  java-version: 25
-                  cache: maven
-                  cache-dependency-path: backend/pom.xml
-
-            - name: Run backend tests and enforce coverage
-              working-directory: backend
-              run: mvn --batch-mode --no-transfer-progress clean verify
-
-            - name: Upload backend test reports
-              if: always()
-              uses: actions/upload-artifact@v4
-              with:
-                  name: backend-test-reports
-                  path: | 
-                      backend/target/surefire-reports/
-                      backend/target/site/jacoco/
-                  retention-days: 7
-                  if-no-files-found: warn
-
-    frontend-tests:
-        name: Frontend unit tests
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-
-        defaults:
-            run:
-                working-directory: frontend
-
-        steps:
-            - name: Check out repository
-              uses: actions/checkout@v5
-
-            - name: Set up Node.js 24
-              uses: actions/setup-node@v5
-              with:
-                  node-version: 24
-                  cache: npm
-                  cache-dependency-path: frontend/package-lock.json
-
-            - name: Install dependencies
-              run: npm ci
-
-            - name: Run frontend unit tests
-              run: npm test -- --run --reporter=default --reporter=junit --outputFile=test-results/junit.xml
-
-            - name: Upload frontend test reports
-              if: always()
-              uses: actions/upload-artifact@v4
-              with:
-                  name: frontend-test-reports
-                  path: frontend/test-results/
-                  retention-days: 7
-                  if-no-files-found: warn
+  pipeline-result:
+    name: Pipeline result
+    if: always()
+    needs: [backend-tests, frontend-tests, api-tests, e2e-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Gather reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '*-test-reports'
+          path: all-reports
+      - name: Write dashboard and enforce the overall result
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: python .github/scripts/report_pipeline.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipeline-dashboard
+          path: all-reports/
+          retention-days: 7

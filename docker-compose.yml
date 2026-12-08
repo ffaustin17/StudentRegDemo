@@ -5,19 +5,22 @@ services:
     build:
       context: ./backend # Point this to backend Dockerfile
     ports:
-      - "8080:8080"
+      - "${BACKEND_PORT:-8080}:8080"
       # This connects the port of the computer to the port of the container--so when you
       # hit port 8080 in the browser, you will be directed to the container's 8080 port.
       # Syntax--> ContainerPort:RunnerPort (Laptop)
     environment:
       # You can pass database URLs or other Spring properties here if needed later
       - SPRING_PROFILES_ACTIVE=dev
+      - APP_CORS_ALLOWED_ORIGINS=http://localhost:${FRONTEND_PORT:-5173},http://127.0.0.1:${FRONTEND_PORT:-5173},http://frontend:5173
 
   frontend:
     build:
       context: ./frontend # Point this to frontend Dockerfile
+    environment:
+      - VITE_API_TARGET=http://backend:8080
     ports:
-      - "5173:5173"
+      - "${FRONTEND_PORT:-5173}:5173"
       # This ensures Vite can talk to Tomcat from inside the Docker network
       # This connects the port of the computer to the port of the container--so when you
       # hit port 5173 in the browser, you will be directed to the container's 5173 port.
@@ -27,6 +30,8 @@ services:
       # depends_on ensures the listed services start before the current service.
 
   end2end-tests:
+      environment:
+        - UI_BASE_URL=http://frontend:5173
       build:
         context: ./end2end-tests
       depends_on:
@@ -39,7 +44,5 @@ services:
         # profile allows us to skip tests when we normally spin it up, but run the tests
         # when we want to.
       volumes:
-        - ./end2end-tests/screenshots:/tests/screenshots
-        # links a new directory inside this folder to the tests/screenshots directory
-        # inside the container.  So the container can save things outside itself.
-        # Otherwise, the screenshots would be destroyed when the container came down.
+        - ./end2end-tests/target:/tests/target
+        # Preserve Maven reports and screenshots after the test container exits.

@@ -1,5 +1,5 @@
 
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 // https://vitejs.dev/config/
@@ -18,7 +18,7 @@ export default defineConfig({
             // Also making this configurable to an environment variable in case it
             // needs to be changed later.
             '/api': {
-                target: 'http://backend:8080',
+                target: process.env.VITE_API_TARGET || 'http://localhost:8080',
                 changeOrigin: true,
                 secure: false,
             }
@@ -33,7 +33,7 @@ export default defineConfig({
       setupFiles: './src/setupTests.ts',
       coverage: {
         provider: 'v8',
-        reporter: ['text', 'html'],
+        reporter: ['text', 'html', 'json-summary'],
         include: ['src/components/**/*.tsx', 'src/services/**/*.ts'],
         exclude: ['src/components/**/*.test.tsx', 'src/services/**/*.test.ts'],
       }

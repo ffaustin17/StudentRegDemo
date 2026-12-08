@@ -1,11 +1,16 @@
 package com.baarsch_bytes.studentRegDemo.dto;
 
 import java.util.Set;
+import jakarta.validation.constraints.*;
 
 public class CourseRequest {
+    @NotBlank @Size(max = 255)
     private String name;
+    @NotNull @Min(1)
     private Long instructor;
+    @NotNull @Min(1)
     private Integer maxSize;
+    @NotBlank @Size(max = 255)
     private String room;
     private Set<Long> roster;
 
