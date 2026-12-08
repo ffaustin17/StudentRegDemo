@@ -1,0 +1,6 @@
+# Merge with docker-compose.yml after downloading the backend-application artifact.
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.runtime

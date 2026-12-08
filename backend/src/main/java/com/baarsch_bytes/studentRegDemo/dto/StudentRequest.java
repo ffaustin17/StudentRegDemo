@@ -3,11 +3,15 @@ package com.baarsch_bytes.studentRegDemo.dto;
 import com.baarsch_bytes.studentRegDemo.model.Course;
 
 import java.util.Set;
+import jakarta.validation.constraints.*;
 
 public class StudentRequest {
 
+    @NotBlank @Size(max = 255)
     private String name;
+    @NotBlank @Size(max = 255)
     private String major;
+    @NotNull @DecimalMin("0.0") @DecimalMax("4.0")
     private Double gpa;
     private Set<Long> courses;
 

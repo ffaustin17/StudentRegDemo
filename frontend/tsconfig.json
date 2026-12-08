@@ -10,6 +10,7 @@
       "@/*": ["src/*"]
     },
     "strict": true,
+    "noEmit": true,
     "noImplicitAny": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
