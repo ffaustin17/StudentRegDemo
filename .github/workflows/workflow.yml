@@ -51,16 +51,18 @@ jobs:
                   cache: maven
                   cache-dependency-path: backend/pom.xml
 
-            - name: Run backend unit tests
+            - name: Run backend tests and enforce coverage
               working-directory: backend
-              run: mvn --batch-mode --no-transfer-progress clean test
+              run: mvn --batch-mode --no-transfer-progress clean verify
 
             - name: Upload backend test reports
               if: always()
               uses: actions/upload-artifact@v4
               with:
                   name: backend-test-reports
-                  path: backend/target/surefire-reports/
+                  path: | 
+                      backend/target/surefire-reports/
+                      backend/target/site/jacoco/
                   retention-days: 7
                   if-no-files-found: warn
 
