@@ -24,11 +24,6 @@
   </properties>
 
   <dependencies>
-    <dependency>
-      <groupId>org.jacoco</groupId>
-      <artifactId>jacoco-maven-plugin</artifactId>
-      <version>0.8.14</version>
-    </dependency>
     <!-- Springboot dependencies for API testing
     Refer to the Springboot Parent component above -->
     <dependency>

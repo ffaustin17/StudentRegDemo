@@ -65,6 +65,9 @@ New commits cancel an older run for the same PR/ref. Jobs have bounded timeouts.
 | `api-test-reports` | RestAssured/JUnit results, summary, backend container logs |
 | `e2e-test-reports` | Selenium/JUnit results, per-test PNG screenshots, page HTML and browser logs, summary, application container logs |
 | `pipeline-dashboard` | All available job artifacts with one linked `index.html` |
+| `backend-application` | Verified executable JAR shared between jobs; retained for only one day |
+
+CI builds the backend once in the unit/coverage job. API and Selenium jobs download that exact JAR and use `docker-compose.ci.yml` with `backend/Dockerfile.runtime`; they do not rebuild it or fetch Maven dependencies inside Docker. This both tests the same binary throughout the pipeline and avoids redundant downloads/rate limits. The ordinary Compose configuration still builds from source for local development. JaCoCo is a build plugin, not an application runtime dependency.
 
 Reports and diagnostics upload with `if: always()`, so evidence survives test/coverage failures. Screenshots are captured after every browser test, including assertion failures. If Chrome cannot start, no screenshot is possible, but the JUnit setup error remains visible. If compilation/readiness fails before tests execute, the report says no results were produced and the final check stays red.
 

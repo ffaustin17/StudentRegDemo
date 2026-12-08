@@ -38,6 +38,14 @@ jobs:
         run: python -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Run backend unit tests and enforce coverage
         run: mvn --batch-mode --no-transfer-progress -f backend/pom.xml clean verify
+      - name: Share the verified application with downstream jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-application
+          path: backend/target/StudentRegDemo-1.0-SNAPSHOT.jar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       - name: Publish backend results
         if: always()
         run: >-
@@ -99,6 +107,8 @@ jobs:
     needs: backend-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -107,6 +117,11 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: api-tests/pom.xml
+      - name: Download the verified backend application
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-application
+          path: backend/target
       - name: Start an isolated backend
         run: docker compose -p lab-api up -d --build backend
       - name: Wait for API readiness
@@ -142,6 +157,8 @@ jobs:
     needs: [backend-tests, frontend-tests, api-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -150,6 +167,11 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: end2end-tests/pom.xml
+      - name: Download the verified backend application
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-application
+          path: backend/target
       - name: Start the application
         run: docker compose -p lab-ui up -d --build backend frontend
       - name: Wait for the complete application
