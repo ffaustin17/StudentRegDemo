@@ -63,3 +63,38 @@ jobs:
                   path: backend/target/surefire-reports/
                   retention-days: 7
                   if-no-files-found: warn
+
+    frontend-tests:
+        name: Frontend unit tests
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+
+        defaults:
+            run:
+                working-directory: frontend
+
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v5
+
+            - name: Set up Node.js 24
+              uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+                  cache: npm
+                  cache-dependency-path: frontend/package-lock.json
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Run frontend unit tests
+              run: npm test -- --run --reporter=default --reporter=junit --outputFile=test-results/junit.xml
+
+            - name: Upload frontend test reports
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: frontend-test-reports
+                  path: frontend/test-results/
+                  retention-days: 7
+                  if-no-files-found: warn
