@@ -16,6 +16,20 @@ Final lab for UCA CSCI 4325 Software Testing. This project demonstrates an autom
 | Test result display | GitHub job summaries, named failures, coverage tables, downloadable linked HTML dashboard | Missing, malformed, or all-skipped results fail the reporting check |
 | Reproducible build | Frontend TypeScript/Vite production build and backend JAR packaging | TypeScript or packaging errors fail their jobs |
 
+## Tests added and expanded
+
+The additions build on the backend JUnit/Mockito tests, frontend Vitest tests, and Selenium page-load checks supplied in the original StudentRegDemo repository.
+
+| Category | Added coverage | Test file |
+|---|---|---|
+| Backend validation unit tests, 13 cases | Checks null students, missing or oversized names and majors, GPAs outside the allowed range, and valid boundary values | [StudentValidatorTest.java](backend/src/test/java/com/baarsch_bytes/studentRegDemo/validation/StudentValidatorTest.java) |
+| Backend model unit tests, 3 cases | Checks an empty course collection, initialization of a null collection, preservation of existing courses, and adding the same course twice | [StudentModelTest.java](backend/src/test/java/com/baarsch_bytes/studentRegDemo/model/StudentModelTest.java) |
+| API integration tests, 10 cases | Sends real HTTP requests for student and course CRUD, invalid input, enrollment counts, capacity limits, student removal, and missing resources | [RegistrationApiTest.java](api-tests/src/test/java/com/baarsch_bytes/api/RegistrationApiTest.java) |
+| Browser/UI end-to-end tests, 3 journeys | Expands the original page-load checks into screen navigation, student CRUD, and a course enrollment/removal/update/delete journey, with page refreshes to check persistence | [RegistrationUiTest.java](end2end-tests/src/test/java/com/baarsch_bytes/end2end/RegistrationUiTest.java) |
+| Reporting regression tests, 5 cases | Checks failure/error/skipped counts, missing or malformed reports, entirely skipped suites, and propagation of a failed job into the final pipeline result | [test_reports.py](.github/scripts/test_reports.py) |
+
+The 16 added backend cases bring that suite from 16 to 32 tests. Frontend changes automate the existing 24 component and service tests, add a production build check and JUnit report output, and publish V8 coverage with JSON summaries in CI. The existing backend JaCoCo rule is enforced through the workflow's `mvn verify` command.
+
 ## Pipeline and cadence
 
 The workflow is configured in `.github/workflows/workflow.yml` and runs on Ubuntu 24.04 GitHub-hosted runners.
@@ -184,12 +198,28 @@ Open the generated `test-results/<level>/report.html`. The reporting scripts use
 
 ## Implementation Notes
 
-- `on` controls cadence; jobs execute on separate machines; `needs` defines their order; `if: always()` preserves diagnostics and makes the final aggregation run after failures.
-- The workflow sets Java 25 and Node.js 24 explicitly to keep its runtimes consistent with local development and the Docker images.
-- Maven and npm caches reuse downloaded dependencies to shorten subsequent runs. Lockfiles and POMs remain tracked; generated output and installed dependencies are ignored.
-- Separate Maven modules allow the API and browser suites to run independently.
-- Student and course DTO constraints are applied through `@Valid`; invalid requests return HTTP 400. RestAssured checks these validation responses and the course DELETE route.
-- CORS accepts configured origins as a list, so host and Compose browser access both work. Native development on a nondefault frontend port must supply `app.cors.allowed-origins` accordingly.
+The workflow uses `on` to select its triggers, `needs` to order jobs, and `if: always()` to collect diagnostics and combine results after failures. Java 25 and Node.js 24 are selected explicitly to match local development and the Docker images; Maven and npm caches reuse downloaded dependencies to shorten later runs.
+
+### Application and configuration changes
+
+- **Request validation:** student and course request DTOs declare constraints for required fields, text lengths, GPA limits, instructor IDs, and course capacity. The controllers apply them through `@Valid`, returning HTTP 400 for invalid input before persistence.
+- **CORS mapping:** `WebConfig` reads `app.cors.allowed-origins` as a list. Compose supplies the host and container frontend URLs, including the selected frontend port, so frontend requests from both setups are accepted. This addresses HTTP 403 responses caused by a frontend origin that differs from the configured hostname or port. Native development with a custom frontend port can set the same property.
+- **Course deletion:** the controller explicitly binds the `{id}` in `DELETE /api/courses/{id}` to its course identifier, supporting deletion from the UI and API clients.
+- **Frontend API routing:** Vite reads `VITE_API_TARGET`; Compose points it at the backend service, while native development uses the local backend address.
+- **Build configuration:** TypeScript uses `noEmit` for type checking, and Vite produces the frontend build. The frontend Docker image uses Node.js 24 and `npm ci` to install the committed dependency versions. Backend test libraries are test-scoped, and JaCoCo runs as a Maven build plugin.
+- **Shared application build:** `Dockerfile.runtime` and `docker-compose.ci.yml` package the verified backend JAR for the API and Selenium jobs. Docker ignore files keep image build contexts focused on their source or runtime files.
+- **Test modules and generated files:** separate Maven modules allow API and browser tests to run independently. Root and module `.gitignore` files cover build output, installed dependencies, reports, and local settings; POMs and the npm lockfile remain tracked.
+
+### Automation helpers in `.github/scripts`
+
+This folder holds the Python helpers called explicitly by the workflow. Keeping readiness checks and report processing here makes the YAML easier to follow, lets jobs share the same reporting format, and supports running those helpers locally.
+
+| Script | Purpose |
+|---|---|
+| `wait_for_http.py` | Requests the configured API, UI, or proxy URLs until they return HTTP 200 or the timeout expires, so tests start after the application responds |
+| `report_tests.py` | Reads JUnit XML and JaCoCo or V8 coverage data; writes HTML, Markdown, and JSON reports plus the GitHub job summary, including test counts, failures, coverage, and screenshot links |
+| `report_pipeline.py` | Combines GitHub job statuses and downloaded reports into the linked `index.html` dashboard and final job summary; calculates the overall pipeline result |
+| `test_reports.py` | Runs regression tests for report parsing and final-result calculation; the backend job executes these before its Maven tests |
 
 ## Troubleshooting
 
